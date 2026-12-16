@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  player
+  host
+  admin
+}
+
+enum GatheringCategory {
+  sport
+  esports
+}
+
+enum GatheringStatus {
+  open
+  full
+  completed
+  cancelled
+}
+
+enum MembershipStatus {
+  joined
+  left
+  kicked
+}
+
+enum ComplaintStatus {
+  pending
+  resolved
+  rejected
+}
+
+model User {
+  id               String   @id @default(uuid()) @db.Uuid
+  displayName      String   @map("display_name")
+  email            String?  @unique
+  passwordHash     String?  @map("password_hash")
+  avatarUrl        String?  @map("avatar_url")
+  city             String?
+  reliabilityIndex Float    @default(100.0) @map("reliability_index")
+  role             UserRole @default(player)
+  isBlocked        Boolean  @default(false) @map("is_blocked")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  externalAccounts    ExternalAccount[]
+  hostedGatherings    Gathering[]       @relation("HostedGatherings")
+  memberships         Membership[]
+  givenRatings        Rating[]          @relation("RatingAuthor")
+  receivedRatings     Rating[]          @relation("RatingTarget")
+  filedComplaints     Complaint[]       @relation("ComplaintAuthor")
+  receivedComplaints  Complaint[]       @relation("ComplaintTarget")
+  moderatedComplaints Complaint[]       @relation("ComplaintModerator")
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  sentMessages        DirectMessage[]   @relation("MessageSender")
+  receivedMessages    DirectMessage[]   @relation("MessageRecipient")
+
+  @@map("users")
+}
+
+model DirectMessage {
+  id          String    @id @default(uuid()) @db.Uuid
+  senderId    String    @map("sender_id") @db.Uuid
+  recipientId String    @map("recipient_id") @db.Uuid
+  body        String
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  sender    User @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, recipientId, createdAt])
+  @@index([recipientId, readAt])
+  @@map("direct_messages")
+}
+
+model ExternalAccount {
+  id             String @id @default(uuid()) @db.Uuid
+  userId         String @map("user_id") @db.Uuid
+  provider       String
+  providerUserId String @map("provider_user_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@map("external_accounts")
+}
+
+model Gathering {
+  id           String            @id @default(uuid()) @db.Uuid
+  hostId       String            @map("host_id") @db.Uuid
+  category     GatheringCategory
+  discipline   String
+  title        String
+  description  String?
+  startsAt     DateTime          @map("starts_at")
+  locationText String?           @map("location_text")
+  latitude     Float?
+  longitude    Float?
+  voiceChatUrl String?           @map("voice_chat_url")
+  capacity     Int
+  status       GatheringStatus   @default(open)
+  requiredRank String?           @map("required_rank")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  host        User         @relation("HostedGatherings", fields: [hostId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+  ratings     Rating[]
+  complaints  Complaint[]
+
+  @@index([startsAt, status])
+  @@index([category, discipline])
+  @@map("gatherings")
+}
+
+model Membership {
+  id          String           @id @default(uuid()) @db.Uuid
+  gatheringId String           @map("gathering_id") @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  status      MembershipStatus @default(joined)
+  joinedAt    DateTime         @default(now()) @map("joined_at")
+
+  gathering Gathering @relation(fields: [gatheringId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([gatheringId, userId])
+  @@index([gatheringId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Rating {
+  id           String   @id @default(uuid()) @db.Uuid
+  gatheringId  String   @map("gathering_id") @db.Uuid
+  authorId     String   @map("author_id") @db.Uuid
+  targetUserId String   @map("target_user_id") @db.Uuid
+  score        Int
+  comment      String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  gathering  Gathering @relation(fields: [gatheringId], references: [id], onDelete: Cascade)
+  author     User      @relation("RatingAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  targetUser User      @relation("RatingTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@unique([gatheringId, authorId, targetUserId])
+  @@map("ratings")
+}
+
+model Complaint {
+  id           String          @id @default(uuid()) @db.Uuid
+  gatheringId  String          @map("gathering_id") @db.Uuid
+  authorId     String          @map("author_id") @db.Uuid
+  targetUserId String          @map("target_user_id") @db.Uuid
+  reason       String
+  comment      String?
+  status       ComplaintStatus @default(pending)
+  moderatorId  String?         @map("moderator_id") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at")
+  resolvedAt   DateTime?       @map("resolved_at")
+
+  gathering  Gathering @relation(fields: [gatheringId], references: [id], onDelete: Cascade)
+  author     User      @relation("ComplaintAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  targetUser User      @relation("ComplaintTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  moderator  User?     @relation("ComplaintModerator", fields: [moderatorId], references: [id], onDelete: SetNull)
+
+  @@map("complaints")
+}
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  type        String
+  payloadJson Json      @map("payload_json")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String   @map("actor_id") @db.Uuid
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id") @db.Uuid
+  detailsJson Json     @map("details_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}

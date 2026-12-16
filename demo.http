@@ -1,0 +1,97 @@
+@baseUrl = http://localhost:3000/api/v1
+@hostId = fe0a793d-793f-4523-997f-5b7383485062
+@playerId = 15c0bd71-ada4-4685-a6d8-3e4992972356
+@gatheringId = {{createGathering.response.body.id}}
+@complaintId = {{createComplaint.response.body.id}}
+
+### проверка доступности сервера
+GET {{baseUrl}}
+
+### попытка создать сбор БЕЗ идентификации
+POST {{baseUrl}}/gatherings
+Content-Type: application/json
+
+{
+  "category": "esports",
+  "discipline": "CS2",
+  "title": "Test without header",
+  "starts_at": "2026-12-10T19:00:00Z",
+  "capacity": 1
+}
+
+### создание нового сбора от лица организатора
+# @name createGathering
+POST {{baseUrl}}/gatherings
+x-user-id: {{hostId}}
+Content-Type: application/json
+
+{
+  "category": "esports",
+  "discipline": "CS2",
+  "title": "CS2 Faceit +1 (Demo)",
+  "starts_at": "2026-12-10T19:00:00Z",
+  "capacity": 1,
+  "required_rank": "Faceit 7"
+}
+
+### просмотр ленты сборов с фильтром по категории
+GET {{baseUrl}}/gatherings?category=esports&page=1&limit=10
+
+### карточка созданного сбора
+GET {{baseUrl}}/gatherings/{{gatheringId}}
+
+### игрок вступает в сбор 
+POST {{baseUrl}}/gatherings/{{gatheringId}}/join
+x-user-id: {{playerId}}
+
+### повторное вступление - проверка защиты от овербукинга 
+POST {{baseUrl}}/gatherings/{{gatheringId}}/join
+x-user-id: {{playerId}}
+
+### игрок выходит из сбора
+POST {{baseUrl}}/gatherings/{{gatheringId}}/leave
+x-user-id: {{playerId}}
+
+### организатор оценивает игрока
+POST {{baseUrl}}/ratings
+x-user-id: {{hostId}}
+Content-Type: application/json
+
+{
+  "gathering_id": "{{gatheringId}}",
+  "target_user_id": "{{playerId}}",
+  "score": 5,
+  "comment": "Отлично отыграл"
+}
+
+### список всех оценок игрока
+GET {{baseUrl}}/ratings/user/{{playerId}}
+
+### подача жалобы на игрока
+# @name createComplaint
+POST {{baseUrl}}/complaints
+x-user-id: {{hostId}}
+Content-Type: application/json
+
+{
+  "gathering_id": "{{gatheringId}}",
+  "target_user_id": "{{playerId}}",
+  "reason": "late_cancel",
+  "comment": "Вышел перед стартом"
+}
+
+### список всех жалоб
+GET {{baseUrl}}/complaints
+gathering: title
+
+### рассмотрение жалобы
+PATCH {{baseUrl}}/complaints/{{complaintId}}/resolve
+x-user-id: {{hostId}}
+Content-Type: application/json
+
+{
+  "status": "resolved"
+}
+###
+GET {{baseUrl}}/ratings/gathering/239c5997-459d-49a1-b7cc-9bc31a22c613
+
