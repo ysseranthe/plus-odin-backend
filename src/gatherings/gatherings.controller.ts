@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { GatheringCategory, GatheringStatus } from '@prisma/client';
 import { CurrentUser } from '../auth/auth.decorators';
 import type { SafeUser } from '../auth/auth.decorators';
@@ -77,5 +86,14 @@ export class GatheringsController {
     @CurrentUser() user: SafeUser,
   ) {
     return this.membershipsService.leaveGathering(id, user.id);
+  }
+
+  @Post(':id/cancel')
+  @UseGuards(JwtAuthGuard)
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: SafeUser,
+  ) {
+    return this.gatheringsService.cancelGathering(id, user.id);
   }
 }

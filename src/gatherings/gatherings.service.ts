@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -148,9 +149,14 @@ export class GatheringsService {
     });
     if (!gathering) throw new NotFoundException('Сбор не найден');
 
+    const occupiedCount = Math.min(
+      gathering.capacity,
+      (gathering.hostId ? 1 : 0) + gathering.memberships.length,
+    );
+
     return {
       ...gathering,
-      remaining_slots: Math.max(gathering.capacity - gathering.memberships.length, 0),
+      remaining_slots: Math.max(gathering.capacity - occupiedCount, 0),
     };
   }
 
@@ -181,5 +187,83 @@ export class GatheringsService {
         status: GatheringStatus.open,
       },
     });
+  }
+
+  async cancelGathering(id: string, userId: string) {
+    if (!userId) {
+      throw new UnauthorizedException('Требуется авторизация');
+    }
+
+    const gathering = await this.prisma.gathering.findUnique({
+      where: { id },
+      include: {
+        memberships: {
+          where: { status: MembershipStatus.joined },
+          select: { userId: true },
+        },
+      },
+    });
+
+    if (!gathering) {
+      throw new NotFoundException('Сбор не найден');
+    }
+
+    if (gathering.hostId !== userId) {
+      throw new ForbiddenException('Отменить сбор может только организатор');
+    }
+
+    if (gathering.status === GatheringStatus.cancelled) {
+      throw new BadRequestException('Сбор уже отменён');
+    }
+
+    if (gathering.status === GatheringStatus.completed) {
+      throw new BadRequestException('Нельзя отменить завершённый сбор');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextGathering = await tx.gathering.update({
+        where: { id },
+        data: { status: GatheringStatus.cancelled },
+        include: {
+          host: { select: { id: true, displayName: true, reliabilityIndex: true } },
+          memberships: {
+            where: { status: MembershipStatus.joined },
+            include: { user: { select: { id: true, displayName: true, avatarUrl: true } } },
+          },
+        },
+      });
+
+      const recipientIds = gathering.memberships
+        .map((m) => m.userId)
+        .filter((uid) => uid && uid !== userId);
+
+      if (recipientIds.length > 0) {
+        await tx.notification.createMany({
+          data: recipientIds.map((recipientId) => ({
+            userId: recipientId,
+            type: 'gathering_cancelled',
+            payloadJson: {
+              title: 'Сбор отменён',
+              text: `Организатор отменил сбор «${gathering.title}»`,
+              category: gathering.category,
+              gatheringId: gathering.id,
+              href: `/gatherings/${gathering.id}`,
+            },
+          })),
+        });
+      }
+
+      return nextGathering;
+    });
+
+    const occupiedCount = Math.min(
+      updated.capacity,
+      (updated.hostId ? 1 : 0) + updated.memberships.length,
+    );
+
+    return {
+      ...updated,
+      remaining_slots: Math.max(updated.capacity - occupiedCount, 0),
+    };
   }
 }

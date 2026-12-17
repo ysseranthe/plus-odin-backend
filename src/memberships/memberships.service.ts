@@ -55,7 +55,10 @@ export class MembershipsService {
         where: { gatheringId, status: MembershipStatus.joined },
       });
 
-      if (activeCount >= gathering.capacity) {
+      const hostCount = gathering.host_id ? 1 : 0;
+      const occupiedBefore = hostCount + activeCount;
+
+      if (occupiedBefore >= gathering.capacity) {
         throw new ConflictException('К сожалению, все места уже заняты');
       }
 
@@ -68,7 +71,8 @@ export class MembershipsService {
             data: { gatheringId, userId, status: MembershipStatus.joined },
           });
 
-      const remainingSlots = gathering.capacity - (activeCount + 1);
+      const occupiedAfter = Math.min(gathering.capacity, occupiedBefore + 1);
+      const remainingSlots = Math.max(gathering.capacity - occupiedAfter, 0);
       const newStatus = remainingSlots === 0 ? GatheringStatus.full : GatheringStatus.open;
 
       if (newStatus === GatheringStatus.full) {
@@ -141,7 +145,9 @@ export class MembershipsService {
         where: { gatheringId, status: MembershipStatus.joined },
       });
 
-      const remainingSlots = Math.max(gathering.capacity - activeCount, 0);
+      const hostCount = gathering.host_id ? 1 : 0;
+      const occupiedAfter = Math.min(gathering.capacity, hostCount + activeCount);
+      const remainingSlots = Math.max(gathering.capacity - occupiedAfter, 0);
       const newStatus =
         gathering.status === GatheringStatus.full && remainingSlots > 0
           ? GatheringStatus.open
